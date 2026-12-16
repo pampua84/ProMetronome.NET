@@ -35,20 +35,30 @@
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <ColorAnimation Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
-                                                            To="#CF6679" Duration="0:0:0.1" AutoReverse="True"/>
+                                                            To="#CF6679" Duration="0:0:0.1" AutoReverse="True" FillBehavior="Stop"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </DataTrigger.EnterActions>
                             </DataTrigger>
-                            <DataTrigger Binding="{Binding CurrentSubdivision}" Value="0">
+                            <!-- Toggles once per non-accent beat, so pulse on both edges.
+                                 FillBehavior="Stop" is required: a held animation here would mask the accent pulse. -->
+                            <DataTrigger Binding="{Binding BeatPulseToggle}" Value="True">
                                 <DataTrigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <ColorAnimation Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
-                                                            To="#BB86FC" Duration="0:0:0.05" AutoReverse="True"/>
+                                                            To="#BB86FC" Duration="0:0:0.05" AutoReverse="True" FillBehavior="Stop"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </DataTrigger.EnterActions>
+                                <DataTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <ColorAnimation Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
+                                                            To="#BB86FC" Duration="0:0:0.05" AutoReverse="True" FillBehavior="Stop"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.ExitActions>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>

@@ -27,6 +27,12 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private double _volume = 0.8;
     [ObservableProperty] private string _selectedSound = "Classic";
     [ObservableProperty] private bool _isVisualAccent;
+    // Flips on every non-accent beat; the view pulses on each change.
+    [ObservableProperty] private bool _beatPulseToggle;
+
+    // Position of the next tick. Kept apart from CurrentBeat/CurrentSubdivision so those raise change notifications.
+    private int _nextBeat;
+    private int _nextSubdivision;
 
     // Auto-stop Timer Properties
     [ObservableProperty] private bool _isAutoStopEnabled;
@@ -69,9 +75,7 @@ public partial class MainViewModel : ObservableObject
                 // Stop the timer
                 _timer.Stop();
                 IsRunning = false;
-                CurrentBeat = 0;
-                _currentBeat = 0;
-                _currentSubdivision = 0;
+                ResetBeatPosition();
                 TimeRemainingDisplay = "00:00";
                 return;
             }
@@ -81,16 +85,16 @@ public partial class MainViewModel : ObservableObject
         // Internal state update
         int subsPerBeat = (int)Subdivision;
         
-        CurrentBeat = _currentBeat;
-        CurrentSubdivision = _currentSubdivision;
+        CurrentBeat = _nextBeat;
+        CurrentSubdivision = _nextSubdivision;
 
         // Play sound
         ClickType clickType = ClickType.Beat;
-        if (_currentBeat == 0 && _currentSubdivision == 0)
+        if (CurrentBeat == 0 && CurrentSubdivision == 0)
         {
             clickType = ClickType.Accent;
         }
-        else if (_currentSubdivision != 0)
+        else if (CurrentSubdivision != 0)
         {
             clickType = ClickType.Subdivision;
         }
@@ -98,26 +102,35 @@ public partial class MainViewModel : ObservableObject
         _audio.PlayClick(clickType, Volume);
 
         // Trigger visual pulse
-        bool isAccent = _currentBeat == 0 && _currentSubdivision == 0;
-        bool isBeat = _currentSubdivision == 0;
+        bool isAccent = CurrentBeat == 0 && CurrentSubdivision == 0;
+        bool isBeat = CurrentSubdivision == 0;
         if (isBeat)
         {
             IsVisualAccent = isAccent;
-            OnPropertyChanged(nameof(IsVisualAccent));
+            if (!isAccent) BeatPulseToggle = !BeatPulseToggle;
         }
 
         // Advance state for NEXT tick
-        _currentSubdivision++;
-        if (_currentSubdivision >= subsPerBeat)
+        _nextSubdivision++;
+        if (_nextSubdivision >= subsPerBeat)
         {
-            _currentSubdivision = 0;
-            _currentBeat++;
-            if (_currentBeat >= BeatsPerMeasure)
+            _nextSubdivision = 0;
+            _nextBeat++;
+            if (_nextBeat >= BeatsPerMeasure)
             {
-                _currentBeat = 0;
+                _nextBeat = 0;
                 HandleTrainerStep();
             }
         }
+    }
+
+    private void ResetBeatPosition()
+    {
+        _nextBeat = 0;
+        _nextSubdivision = 0;
+        CurrentBeat = 0;
+        CurrentSubdivision = 0;
+        IsVisualAccent = false; // so the first accent after a restart pulses again
     }
 
     private void HandleTrainerStep()
@@ -146,9 +159,7 @@ public partial class MainViewModel : ObservableObject
         {
             _timer.Stop();
             IsRunning = false;
-            CurrentBeat = 0;
-            _currentBeat = 0;
-            _currentSubdivision = 0;
+            ResetBeatPosition();
         }
         else
         {
