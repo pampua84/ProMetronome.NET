@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Windows-only WPF metronome (`MetronomeApp`, .NET 11, `net11.0-windows`, SDK pinned in `global.json`). Uses NAudio 3 for audio and CommunityToolkit.Mvvm for MVVM source generators. The app is in `src/MetronomeApp`, the xUnit v3 tests in `tests/MetronomeApp.Tests`. No README.
+Windows-only WPF metronome (`MetronomeApp`, .NET 11, `net11.0-windows`, SDK pinned in `global.json`). Uses NAudio 3 for audio and CommunityToolkit.Mvvm for MVVM source generators. The app is in `src/MetronomeApp`, the xUnit v3 tests in `tests/MetronomeApp.Tests`.
 
 ## Commands
 
