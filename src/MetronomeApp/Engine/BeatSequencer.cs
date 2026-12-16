@@ -8,6 +8,9 @@ public sealed class BeatSequencer
     private int _nextBeat;
     private int _nextSubdivision;
 
+    /// <summary>The subdivision of the current beat; a change only takes effect when the next beat starts.</summary>
+    public int SubdivisionsPerBeat { get; private set; } = 1;
+
     /// <summary>Returns the current tick and advances to the following one.</summary>
     public BeatTick Next(int beatsPerMeasure, int subdivisionsPerBeat)
     {
@@ -15,8 +18,14 @@ public sealed class BeatSequencer
         var subdivision = _nextSubdivision;
         var endsMeasure = false;
 
+        // Switching in the middle of a beat would change its length and shift every later beat.
+        if (subdivision == 0)
+        {
+            SubdivisionsPerBeat = subdivisionsPerBeat;
+        }
+
         _nextSubdivision++;
-        if (_nextSubdivision >= subdivisionsPerBeat)
+        if (_nextSubdivision >= SubdivisionsPerBeat)
         {
             _nextSubdivision = 0;
             _nextBeat++;

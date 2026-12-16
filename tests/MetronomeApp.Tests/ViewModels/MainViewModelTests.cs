@@ -39,15 +39,112 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void Tempo_and_subdivision_changes_update_a_running_timer()
+    public void Tempo_changes_apply_at_once_and_subdivision_changes_on_the_next_beat()
     {
         var viewModel = CreateRunningViewModel();
+        _timer.Fire();
 
         viewModel.Bpm = 60;
         Assert.Equal(1000, _timer.IntervalMs);
 
         viewModel.Subdivision = Subdivision.Sixteenth;
+        Assert.Equal(1000, _timer.IntervalMs);
+        _timer.Fire();
         Assert.Equal(250, _timer.IntervalMs);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(300)]
+    [InlineData(600)]
+    [InlineData(900)]
+    public void Changing_the_subdivision_mid_beat_keeps_the_pulse(int changeAtMs)
+    {
+        var clicks = RecordClicks(
+            2500,
+            viewModel => (viewModel.Bpm, viewModel.Subdivision) = (60, Subdivision.Sixteenth),
+            changeAtMs,
+            viewModel => viewModel.Subdivision = Subdivision.Quarter);
+
+        Assert.Equal(
+            [
+                (0, ClickType.Accent), (11025, ClickType.Subdivision), (22050, ClickType.Subdivision),
+                (33075, ClickType.Subdivision), (44100, ClickType.Beat), (88200, ClickType.Beat)
+            ],
+            clicks);
+    }
+
+    [Theory]
+    [InlineData(Subdivision.Triplet, Subdivision.Sixteenth)]
+    [InlineData(Subdivision.Sixteenth, Subdivision.Triplet)]
+    [InlineData(Subdivision.Quarter, Subdivision.Triplet)]
+    public void Beats_stay_on_the_exact_frame_at_an_uneven_tempo(Subdivision before, Subdivision after)
+    {
+        var clicks = RecordClicks(
+            3000,
+            viewModel => (viewModel.Bpm, viewModel.Subdivision) = (97, before),
+            300,
+            viewModel => viewModel.Subdivision = after);
+
+        Assert.Equal(
+            Enumerable.Range(0, 5).Select(beat => BeatFrame(beat, 97)),
+            clicks.Where(click => click.Type != ClickType.Subdivision).Select(click => click.Frame));
+    }
+
+    [Fact]
+    public void Trainer_keeps_the_old_tempo_until_the_downbeat()
+    {
+        var clicks = RecordClicks(3700, viewModel =>
+        {
+            viewModel.Bpm = 97;
+            viewModel.IsTrainerEnabled = true;
+            viewModel.TrainerBpmStep = 10;
+            viewModel.TrainerMeasureInterval = 1;
+        });
+
+        Assert.Equal(
+            [
+                0, BeatFrame(1, 97), BeatFrame(2, 97), BeatFrame(3, 97), BeatFrame(4, 97),
+                (int)Math.Round(4 * FramesPerBeat(97) + FramesPerBeat(107)),
+                (int)Math.Round(4 * FramesPerBeat(97) + 2 * FramesPerBeat(107))
+            ],
+            clicks.Select(click => click.Frame));
+    }
+
+    private static double FramesPerBeat(int bpm) => 44100 * 60.0 / bpm;
+
+    private static int BeatFrame(int beat, int bpm) => (int)Math.Round(beat * FramesPerBeat(bpm));
+
+    // Plays through the real timer one frame at a time and returns the exact frame where each click starts.
+    private List<(int Frame, ClickType Type)> RecordClicks(
+        int durationMs,
+        Action<MainViewModel> setUp,
+        int changeAtMs = 0,
+        Action<MainViewModel>? change = null)
+    {
+        var timer = new HighPrecisionTimer();
+        var reader = new AudioService(timer);
+        var viewModel = new MainViewModel(timer, _audio, _output, _presets, _time);
+        setUp(viewModel);
+        viewModel.ToggleStartStopCommand.Execute(null);
+
+        var clicks = new List<(int, ClickType)>();
+        var stereoFrame = new float[2];
+        for (var frame = 0; frame < durationMs * 441 / 10; frame++)
+        {
+            if (frame == changeAtMs * 441 / 10)
+            {
+                change?.Invoke(viewModel);
+            }
+
+            reader.Read(stereoFrame);
+            if (_audio.Clicks.Count > clicks.Count)
+            {
+                clicks.Add((frame, _audio.Clicks[^1].Type));
+            }
+        }
+
+        return clicks;
     }
 
     [Fact]
@@ -118,13 +215,13 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void Trainer_raises_the_tempo_at_the_end_of_a_measure()
+    public void Trainer_raises_the_tempo_on_the_downbeat_after_a_measure()
     {
         var viewModel = CreateRunningViewModel();
         viewModel.IsTrainerEnabled = true;
         viewModel.TrainerMeasureInterval = 1;
 
-        _timer.Fire(3);
+        _timer.Fire(4);
         Assert.Equal(120, viewModel.Bpm);
 
         _timer.Fire();
@@ -133,16 +230,46 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void Trainer_ignores_a_measure_that_ended_before_it_was_enabled()
+    {
+        var viewModel = CreateRunningViewModel();
+        viewModel.TrainerMeasureInterval = 1;
+        _timer.Fire(4);
+
+        viewModel.IsTrainerEnabled = true;
+        _timer.Fire(4);
+        Assert.Equal(120, viewModel.Bpm);
+
+        _timer.Fire();
+        Assert.Equal(125, viewModel.Bpm);
+    }
+
+    [Fact]
+    public void Disabling_the_trainer_discards_a_pending_tempo_change()
+    {
+        var viewModel = CreateRunningViewModel();
+        viewModel.IsTrainerEnabled = true;
+        viewModel.TrainerMeasureInterval = 1;
+        _timer.Fire(4);
+
+        viewModel.IsTrainerEnabled = false;
+        viewModel.IsTrainerEnabled = true;
+        _timer.Fire();
+
+        Assert.Equal(120, viewModel.Bpm);
+    }
+
+    [Fact]
     public void Stop_resets_the_trainer_measure_count()
     {
         var viewModel = CreateRunningViewModel();
         viewModel.IsTrainerEnabled = true;
         viewModel.TrainerMeasureInterval = 2;
-        _timer.Fire(4);
+        _timer.Fire(5); // one finished measure and the next downbeat
 
         viewModel.ToggleStartStopCommand.Execute(null);
         viewModel.ToggleStartStopCommand.Execute(null);
-        _timer.Fire(4);
+        _timer.Fire(5);
 
         Assert.Equal(120, viewModel.Bpm);
     }

@@ -30,6 +30,7 @@ Non-obvious points:
 - **The audio device drives playback.** `AudioService.Read` advances `HighPrecisionTimer` in frames. It raises `Tick` synchronously at each subdivision so the selected click starts at the correct buffer offset. WPF marshals property-change notifications.
 - Without the audio device there is no clock. When it fails, `AudioOutput` raises `Failed`, the view model stops and shows a message, and the next START reopens the device.
 - `_playbackLock` serializes ticks, start/stop and auto-stop changes. Each run captures its own tick handler at start; the view model checks the run ID under the lock to reject stale callbacks.
+- Tempo and subdivision changes must not move the pulse: `BeatSequencer` applies a new subdivision at the next beat, and the trainer changes `Bpm` on the downbeat after a finished measure.
 - The beat indicator is driven by `IsVisualAccent` and `BeatPulseToggle` (flips on every other beat; the view animates on both edges). The animations need `FillBehavior="Stop"`, otherwise a finished beat pulse holds the colour and masks the accent.
 - XAML errors only appear at load time; `MainWindowTests` loads the real window to catch them. `x:Static` int values don't convert to `double` properties, hence the `{Binding Source={x:Static ...}}` on the slider limits.
 - `BeatValue` (the time signature's denominator) is only displayed and stored in presets; it doesn't affect timing.

@@ -29,6 +29,7 @@ public partial class MainViewModel : ObservableObject
     private long _runId;
     private int _displayedSeconds = -1;
     private bool _presetsLoaded;
+    private bool _trainerMeasureEnded; // a measure finished with the trainer on; counted on the next downbeat
 
     [ObservableProperty]
     public partial int Bpm { get; set; } = 120;
@@ -125,8 +126,6 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial bool AudioFailed { get; private set; }
 
-    private double IntervalMs => 60000.0 / Bpm / (int)Subdivision;
-
     [RelayCommand]
     private void ToggleStartStop()
     {
@@ -194,7 +193,18 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnBpmChanged(int value) => UpdateTimerInterval();
 
-    partial void OnSubdivisionChanged(Subdivision value) => UpdateTimerInterval();
+    partial void OnIsTrainerEnabledChanged(bool value)
+    {
+        if (value)
+        {
+            return;
+        }
+
+        lock (_playbackLock)
+        {
+            _trainerMeasureEnded = false;
+        }
+    }
 
     private bool EnsurePresetsLoaded()
     {
@@ -243,7 +253,7 @@ public partial class MainViewModel : ObservableObject
         };
         _timer.Tick += _currentTick;
         IsRunning = true;
-        _timer.Start(IntervalMs);
+        _timer.Start(IntervalMs((int)Subdivision));
     }
 
     private void Stop()
@@ -255,6 +265,7 @@ public partial class MainViewModel : ObservableObject
 
         _sequencer.Reset();
         _trainer.Reset();
+        _trainerMeasureEnded = false;
         CurrentBeat = 0;
         CurrentSubdivision = 0;
         IsVisualAccent = false; // so the first accent after a restart pulses again
@@ -282,9 +293,11 @@ public partial class MainViewModel : ObservableObject
         
         lock (_playbackLock)
         {
-            _timer.UpdateInterval(IntervalMs);
+            _timer.UpdateInterval(IntervalMs(_sequencer.SubdivisionsPerBeat));
         }
     }
+
+    private double IntervalMs(int subdivisionsPerBeat) => 60000.0 / Bpm / subdivisionsPerBeat;
 
     // Runs under the playback lock; WPF marshals the property notifications to the UI.
     private void OnTimerTick()
@@ -301,9 +314,18 @@ public partial class MainViewModel : ObservableObject
         _audio.PlayClick(tick.ClickType, SelectedSound, Volume);
         PulseIndicator(tick);
 
-        if (tick.EndsMeasure && IsTrainerEnabled)
+        // The timer schedules the next tick after this one returns, so a new tempo set here applies from
+        // this tick on. Wait for the downbeat; changing on the last tick would cut the old measure short.
+        if (_trainerMeasureEnded && IsTrainerEnabled)
         {
             Bpm = _trainer.CompleteMeasure(Bpm, TrainerTargetBpm, TrainerBpmStep, TrainerMeasureInterval);
+        }
+
+        _trainerMeasureEnded = tick.EndsMeasure && IsTrainerEnabled;
+
+        if (tick.IsBeat)
+        {
+            UpdateTimerInterval(); // the subdivision may have changed since the last beat
         }
     }
 

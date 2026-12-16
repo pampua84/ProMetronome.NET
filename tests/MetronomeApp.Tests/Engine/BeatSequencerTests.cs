@@ -38,6 +38,17 @@ public class BeatSequencerTests
     }
 
     [Fact]
+    public void A_subdivision_change_waits_for_the_next_beat()
+    {
+        _sequencer.Next(4, 4);
+
+        var ticks = Enumerable.Range(0, 5).Select(_ => _sequencer.Next(4, 1)).ToList();
+
+        Assert.Equal([(0, 1), (0, 2), (0, 3), (1, 0), (2, 0)], ticks.Select(tick => (tick.Beat, tick.Subdivision)));
+        Assert.Equal(1, _sequencer.SubdivisionsPerBeat);
+    }
+
+    [Fact]
     public void Reset_goes_back_to_the_first_beat()
     {
         _sequencer.Next(4, 2);

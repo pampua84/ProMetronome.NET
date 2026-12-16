@@ -150,7 +150,7 @@
                     <ComboBox ItemsSource="{Binding Source={x:Static models:SoundProfile.All}}" SelectedItem="{Binding SelectedSound}" Height="35" Margin="0,0,0,20"/>
 
                     <TextBlock Text="Master Volume" Margin="0,5"/>
-                    <Slider Value="{Binding Volume}" Minimum="0" Maximum="1" Margin="0,0,0,25"/>
+                    <Slider Value="{Binding Volume}" Minimum="0" Maximum="1" LargeChange="0.1" Margin="0,0,0,25"/>
 
                     <Separator Style="{StaticResource SectionSeparator}" Margin="0,10"/>
 

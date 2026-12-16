@@ -34,6 +34,10 @@ public class MainWindowTests
             Assert.Equal((20, 240, 120), (sliders[0].Minimum, sliders[0].Maximum, sliders[0].Value));
             Assert.Equal(160, sliders[^1].Value);
 
+            var volume = sliders.Single(slider => Math.Abs(slider.Maximum - 1.0d) < 1);
+            Slider.DecreaseLarge.Execute(null, volume); // what a click on the track does
+            Assert.Equal(0.7, viewModel.Volume, 6);
+
             var presetList = Descendants(content).OfType<ItemsControl>().Single(list => list.GetType() == typeof(ItemsControl));
             Assert.Same(viewModel.SavedPresets, presetList.ItemsSource);
 
