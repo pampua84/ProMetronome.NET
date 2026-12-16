@@ -12,7 +12,10 @@ Windows-only WPF metronome (`MetronomeApp`, .NET 11, `net11.0-windows`, SDK pinn
 dotnet build Metronome.slnx
 dotnet run --project src/MetronomeApp
 dotnet test
+pwsh installer/build.ps1
 ```
+
+`installer/build.ps1` writes a self-contained, per-user x64 setup file to `artifacts/installer` (needs Inno Setup 7). Raise `Version` in `MetronomeApp.csproj` for each release; never change the `AppId` in `ProMetronome.iss`, or updates install as a second app.
 
 `global.json` opts `dotnet test` into Microsoft.Testing.Platform (required by xUnit v3 on this SDK). There is no linter. The project is normally developed in JetBrains Rider.
 

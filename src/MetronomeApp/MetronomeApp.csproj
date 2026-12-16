@@ -9,6 +9,7 @@
     <ApplicationIcon>Assets\metronome.ico</ApplicationIcon>
     <Product>Pro Metronome</Product>
     <AssemblyTitle>Pro Metronome</AssemblyTitle>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
