@@ -21,6 +21,7 @@ public class MainWindowTests
             var viewModel = new MainViewModel(
                 new FakeTimer(),
                 new FakeAudioService(),
+                new FakeAudioOutput(),
                 new FakePresetService(new Preset { Name = "Stored" }),
                 new FakeTimeProvider());
             var window = new MainWindow { DataContext = viewModel };

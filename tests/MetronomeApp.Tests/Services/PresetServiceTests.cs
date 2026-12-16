@@ -23,6 +23,12 @@ public sealed class PresetServiceTests : IDisposable
         }
     }
 
+    private IReadOnlyList<Preset> Load()
+    {
+        Assert.True(_service.TryLoadPresets(out var presets));
+        return presets;
+    }
+
     private void WriteFile(string content)
     {
         Directory.CreateDirectory(_folder);
@@ -32,7 +38,23 @@ public sealed class PresetServiceTests : IDisposable
     [Fact]
     public void Missing_file_gives_no_presets()
     {
-        Assert.Empty(_service.LoadPresets());
+        Assert.Empty(Load());
+    }
+
+    [Fact]
+    public void Missing_file_in_an_existing_directory_gives_no_presets()
+    {
+        Directory.CreateDirectory(_folder);
+
+        Assert.Empty(Load());
+    }
+
+    [Fact]
+    public void Directory_at_the_preset_file_path_is_a_failed_load()
+    {
+        Directory.CreateDirectory(_file);
+
+        Assert.False(_service.TryLoadPresets(out _));
     }
 
     [Fact]
@@ -40,7 +62,7 @@ public sealed class PresetServiceTests : IDisposable
     {
         _service.SavePresets([new Preset { Name = "Waltz", Bpm = 90, BeatsPerMeasure = 3, BeatValue = 4, Subdivision = Subdivision.Triplet }]);
 
-        var preset = Assert.Single(_service.LoadPresets());
+        var preset = Assert.Single(Load());
 
         Assert.Equal(("Waltz", 90, 3, 4, Subdivision.Triplet),
             (preset.Name, preset.Bpm, preset.BeatsPerMeasure, preset.BeatValue, preset.Subdivision));
@@ -51,7 +73,7 @@ public sealed class PresetServiceTests : IDisposable
     {
         WriteFile("""[{"Name":"Old","Bpm":100,"BeatsPerMeasure":4,"BeatValue":4,"Subdivision":2}]""");
 
-        Assert.Equal(Subdivision.Eighth, Assert.Single(_service.LoadPresets()).Subdivision);
+        Assert.Equal(Subdivision.Eighth, Assert.Single(Load()).Subdivision);
     }
 
     [Fact]
@@ -59,7 +81,7 @@ public sealed class PresetServiceTests : IDisposable
     {
         WriteFile("""[null,{"Name":"Kept"}]""");
 
-        Assert.Equal("Kept", Assert.Single(_service.LoadPresets()).Name);
+        Assert.Equal("Kept", Assert.Single(Load()).Name);
     }
 
     [Fact]
@@ -67,10 +89,43 @@ public sealed class PresetServiceTests : IDisposable
     {
         WriteFile("not json");
 
-        Assert.Empty(_service.LoadPresets());
+        Assert.Empty(Load());
         _service.SavePresets([]);
 
         Assert.Equal("not json", File.ReadAllText(_file + ".bak"));
+    }
+
+    [Fact]
+    public void Blocked_replacement_preserves_the_previous_file_and_leaves_no_temporary_file()
+    {
+        WriteFile("[{\"Name\":\"Original\"}]");
+        using var reader = File.Open(_file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+        Assert.False(_service.SavePresets([]));
+
+        Assert.Equal("Original", Assert.Single(Load()).Name);
+        Assert.Equal(_file, Assert.Single(Directory.GetFiles(_folder)));
+    }
+
+    [Fact]
+    public void A_locked_file_is_a_failed_load_and_not_an_empty_list()
+    {
+        WriteFile("[]");
+        using (File.Open(_file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.False(_service.TryLoadPresets(out _));
+        }
+
+        Assert.True(_service.TryLoadPresets(out _));
+    }
+
+    [Fact]
+    public void Corrupt_file_that_cannot_be_backed_up_is_a_failed_load()
+    {
+        WriteFile("not json");
+        Directory.CreateDirectory(_file + ".bak"); // a folder where the backup should go
+
+        Assert.False(_service.TryLoadPresets(out _));
     }
 
     [Fact]
@@ -78,8 +133,6 @@ public sealed class PresetServiceTests : IDisposable
     {
         Directory.CreateDirectory(_file); // a folder where the file should be
 
-        var exception = Record.Exception(() => _service.SavePresets([]));
-
-        Assert.Null(exception);
+        Assert.False(_service.SavePresets([]));
     }
 }

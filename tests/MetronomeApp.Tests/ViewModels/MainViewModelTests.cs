@@ -1,4 +1,5 @@
 ﻿using MetronomeApp.Models;
+using MetronomeApp.Services;
 using MetronomeApp.Tests.Fakes;
 using MetronomeApp.ViewModels;
 
@@ -8,11 +9,12 @@ public class MainViewModelTests
 {
     private readonly FakeTimer _timer = new();
     private readonly FakeAudioService _audio = new();
+    private readonly FakeAudioOutput _output = new();
     private readonly FakeTimeProvider _time = new();
     private readonly FakePresetService _presets = new();
 
     private MainViewModel CreateViewModel(FakePresetService? presets = null) =>
-        new(_timer, _audio, presets ?? _presets, _time);
+        new(_timer, _audio, _output, presets ?? _presets, _time);
 
     private MainViewModel CreateRunningViewModel()
     {
@@ -91,6 +93,20 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void A_tick_captured_before_restart_cannot_advance_the_new_measure()
+    {
+        var viewModel = CreateRunningViewModel();
+        var delayed = _timer.CaptureTick();
+        viewModel.ToggleStartStopCommand.Execute(null);
+        viewModel.ToggleStartStopCommand.Execute(null);
+
+        delayed();
+        _timer.Fire();
+
+        Assert.Equal(ClickType.Accent, Assert.Single(_audio.ClickTypes));
+    }
+
+    [Fact]
     public void A_late_tick_after_stop_is_ignored()
     {
         var viewModel = CreateRunningViewModel();
@@ -159,8 +175,10 @@ public class MainViewModelTests
         _time.Advance(TimeSpan.FromHours(1));
 
         viewModel.IsAutoStopEnabled = true;
+        var reads = _time.TimestampReads;
         _timer.Fire();
 
+        Assert.Equal(reads + 1, _time.TimestampReads);
         Assert.True(viewModel.IsRunning);
         Assert.Equal("05:00", viewModel.TimeRemainingDisplay);
     }
@@ -215,6 +233,94 @@ public class MainViewModelTests
 
         Assert.Equal(["Stored", "Preset 120 BPM"], viewModel.SavedPresets.Select(preset => preset.Name));
         Assert.Equal(["Stored", "Preset 120 BPM"], presets.Saved.Select(preset => preset.Name));
+    }
+
+    [Fact]
+    public void Failed_save_is_reported_until_retry_without_adding_duplicates()
+    {
+        var viewModel = CreateViewModel();
+        _presets.FailSave = true;
+        viewModel.SaveCurrentAsPresetCommand.Execute(null);
+        Assert.True(viewModel.PresetSaveFailed);
+        Assert.Empty(viewModel.SavedPresets);
+
+        _presets.FailSave = false;
+        viewModel.SaveCurrentAsPresetCommand.Execute(null);
+        Assert.False(viewModel.PresetSaveFailed);
+        Assert.Single(viewModel.SavedPresets);
+    }
+
+    [Fact]
+    public void Saving_after_a_failed_load_never_drops_stored_presets()
+    {
+        var presets = new FakePresetService(new Preset { Name = "Stored" }) { FailLoad = true };
+        var viewModel = CreateViewModel(presets);
+
+        viewModel.SaveCurrentAsPresetCommand.Execute(null);
+        Assert.True(viewModel.PresetSaveFailed);
+        Assert.Empty(presets.Saved);
+
+        presets.FailLoad = false;
+        viewModel.SaveCurrentAsPresetCommand.Execute(null);
+        Assert.False(viewModel.PresetSaveFailed);
+        Assert.Equal(["Stored", "Preset 120 BPM"], presets.Saved.Select(preset => preset.Name));
+        Assert.Equal(["Stored", "Preset 120 BPM"], viewModel.SavedPresets.Select(preset => preset.Name));
+    }
+
+    [Fact]
+    public void Audio_failure_stops_playback_until_the_next_start()
+    {
+        var viewModel = CreateRunningViewModel();
+
+        _output.Fail();
+        Assert.False(viewModel.IsRunning);
+        Assert.False(_timer.IsRunning);
+        Assert.True(viewModel.AudioFailed);
+
+        viewModel.ToggleStartStopCommand.Execute(null);
+        Assert.True(viewModel.IsRunning);
+        Assert.False(viewModel.AudioFailed);
+    }
+
+    [Fact]
+    public void Synchronous_audio_failure_keeps_playback_stopped_and_retry_succeeds()
+    {
+        var players = new List<FakeWavePlayer>();
+        using var output = new AudioOutput(
+            new AudioService(new HighPrecisionTimer()),
+            () =>
+            {
+                var player = new FakeWavePlayer { StopDuringPlay = players.Count == 0 };
+                players.Add(player);
+                return player;
+            });
+        var viewModel = new MainViewModel(_timer, _audio, output, _presets, _time);
+
+        viewModel.ToggleStartStopCommand.Execute(null);
+
+        Assert.False(viewModel.IsRunning);
+        Assert.False(_timer.IsRunning);
+        Assert.True(viewModel.AudioFailed);
+
+        viewModel.ToggleStartStopCommand.Execute(null);
+
+        Assert.True(viewModel.IsRunning);
+        Assert.True(_timer.IsRunning);
+        Assert.False(viewModel.AudioFailed);
+        Assert.Equal(2, players.Count);
+        Assert.True(players[0].IsDisposed);
+    }
+
+    [Fact]
+    public void Start_without_an_audio_device_is_reported()
+    {
+        _output.IsAvailable = false;
+
+        var viewModel = CreateRunningViewModel();
+
+        Assert.False(viewModel.IsRunning);
+        Assert.False(_timer.IsRunning);
+        Assert.True(viewModel.AudioFailed);
     }
 
     [Fact]

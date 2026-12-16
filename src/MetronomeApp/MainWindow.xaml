@@ -112,6 +112,9 @@
                     </Style>
                 </Button.Style>
             </Button>
+            <TextBlock Text="Audio output unavailable. Check your audio device and press START again." TextWrapping="Wrap"
+                       Foreground="Salmon" HorizontalAlignment="Center" TextAlignment="Center"
+                       Visibility="{Binding AudioFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
         </StackPanel>
 
         <!-- Sidebar / Settings -->
@@ -153,6 +156,9 @@
 
                     <TextBlock Text="PRESETS" Style="{StaticResource SectionHeader}"/>
                     <Button Content="Save Current Config" Command="{Binding SaveCurrentAsPresetCommand}" Height="40" Margin="0,0,0,15"/>
+                    <TextBlock Text="Preset not saved. Check access to the preset file and try again." TextWrapping="Wrap"
+                               Foreground="Salmon" Margin="0,0,0,10"
+                               Visibility="{Binding PresetSaveFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     
                     <ItemsControl ItemsSource="{Binding SavedPresets}">
                         <ItemsControl.ItemTemplate>

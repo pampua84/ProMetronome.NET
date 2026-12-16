@@ -6,6 +6,8 @@ internal sealed class FakeTimer : IMetronomeTimer
 {
     public event Action? Tick;
 
+    public Action CaptureTick() => Tick!;
+
     public bool IsRunning { get; private set; }
     public double IntervalMs { get; private set; }
 

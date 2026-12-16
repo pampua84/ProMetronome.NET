@@ -1,46 +1,60 @@
 ﻿using MetronomeApp.Models;
 using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 
 namespace MetronomeApp.Services;
 
-/// <summary>Synthesizes clicks into a single, always-playing mixer.</summary>
-public sealed class AudioService : IAudioService, IDisposable
+/// <summary>Renders stereo clicks at the exact frame where the timer fires.</summary>
+public sealed class AudioService(HighPrecisionTimer timer) : IAudioService, ISampleProvider
 {
-    private const int SampleRate = 44100;
+    private const int SampleRate = HighPrecisionTimer.SampleRate;
     private const int Channels = 2;
-    private const double BeatGain = 0.5;
-    private const double SubdivisionGain = 0.3;
-    private static readonly TimeSpan ClickDuration = TimeSpan.FromMilliseconds(50);
+    private readonly Dictionary<(SoundProfile, ClickType), float[]> _sounds =
+        (from sound in SoundProfile.All
+         from type in Enum.GetValues<ClickType>()
+         select (sound, type)).ToDictionary(key => key, key => Synthesize(key.sound, key.type));
 
-    private readonly MixingSampleProvider _mixer;
-    private readonly WaveOut _output;
+    private ReadOnlyMemory<float> _remaining;
+    private float _volume;
 
-    public AudioService()
+    public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
+
+    private static float[] Synthesize(SoundProfile sound, ClickType type)
     {
-        _mixer = new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels))
+        var samples = new float[SampleRate / 20]; // 50 ms, shorter than the fastest subdivision
+        var step = Math.Tau * sound.FrequencyFor(type) / SampleRate;
+        var gain = type == ClickType.Subdivision ? 0.3 : 0.5;
+        for (var i = 0; i < samples.Length; i++)
         {
-            ReadFully = true
-        };
+            samples[i] = (float)(gain * Math.Sin(step * i));
+        }
 
-        // Two 30 ms buffers: the same 60 ms total latency as before the NAudio 3 upgrade.
-        _output = new WaveOut { BufferMilliseconds = 30, NumberOfBuffers = 2 };
-        _output.Init(_mixer);
-        _output.Play();
+        return samples;
     }
 
     public void PlayClick(ClickType type, SoundProfile sound, double volume)
     {
-        var click = new SignalGenerator(SampleRate, Channels)
-            {
-                Type = SignalGeneratorType.Sin,
-                Frequency = sound.FrequencyFor(type),
-                Gain = type == ClickType.Subdivision ? SubdivisionGain : BeatGain
-            }
-            .Take(ClickDuration);
-
-        _mixer.AddMixerInput(new VolumeSampleProvider(click) { Volume = (float)volume });
+        _remaining = _sounds.TryGetValue((sound, type), out var samples) ? samples : Synthesize(sound, type);
+        _volume = (float)volume;
     }
 
-    public void Dispose() => _output.Dispose();
+    public int Read(Span<float> buffer)
+    {
+        var length = buffer.Length - buffer.Length % Channels;
+        while (buffer.Length >= Channels)
+        {
+            var frames = timer.NextBlock(buffer.Length / Channels);
+            var count = Math.Min(frames, _remaining.Length);
+            var samples = _remaining.Span;
+            for (var i = 0; i < count; i++)
+            {
+                buffer[2 * i] = buffer[2 * i + 1] = samples[i] * _volume;
+            }
+
+            _remaining = _remaining[count..];
+            buffer[(count * Channels)..(frames * Channels)].Clear();
+            buffer = buffer[(frames * Channels)..];
+        }
+
+        return length;
+    }
 }

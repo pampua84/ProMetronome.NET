@@ -22,16 +22,17 @@ One type per file; folders match namespaces. `Models/` is plain data, `Engine/` 
 
 ## Architecture
 
-Manual composition root in `App.xaml.cs` (no DI container, no `StartupUri`): builds `HighPrecisionTimer`, `AudioService` (disposed on exit) and `PresetService`, and injects them with `TimeProvider.System` into `MainViewModel`. `MainWindow.xaml.cs` has no logic; behavior is in bindings.
+Manual composition root in `App.xaml.cs` (no DI container, no `StartupUri`): builds `HighPrecisionTimer`, `AudioService`, `AudioOutput` and `PresetService`, and injects them with `TimeProvider.System` into `MainViewModel`. The app disposes `AudioOutput` on exit. `MainWindow.xaml.cs` has no logic; behavior is in bindings.
 
 `MainViewModel` coordinates; the logic lives in `Engine/` (`BeatSequencer`, `TempoTrainer`, `AutoStopCountdown`, `TapTempo`). Use the injected `TimeProvider` for anything time-based so tests can control the clock.
 
 Non-obvious points:
-- **Timer thread drives everything.** `HighPrecisionTimer` raises `Tick` once per *subdivision* on its own thread. `MainViewModel.OnTimerTick` sets observable properties there, relying on WPF marshalling property-change notifications.
-- `_playbackLock` keeps a tick from interleaving with start/stop. `Stop()` doesn't join the timer thread, so a late tick can arrive; the `IsRunning` check drops it. Each timer run has its own cancellation token so a restart can't revive the old thread.
+- **The audio device drives playback.** `AudioService.Read` advances `HighPrecisionTimer` in frames. It raises `Tick` synchronously at each subdivision so the selected click starts at the correct buffer offset. WPF marshals property-change notifications.
+- Without the audio device there is no clock. When it fails, `AudioOutput` raises `Failed`, the view model stops and shows a message, and the next START reopens the device.
+- `_playbackLock` serializes ticks, start/stop and auto-stop changes. Each run captures its own tick handler at start; the view model checks the run ID under the lock to reject stale callbacks.
 - The beat indicator is driven by `IsVisualAccent` and `BeatPulseToggle` (flips on every other beat; the view animates on both edges). The animations need `FillBehavior="Stop"`, otherwise a finished beat pulse holds the colour and masks the accent.
 - XAML errors only appear at load time; `MainWindowTests` loads the real window to catch them. `x:Static` int values don't convert to `double` properties, hence the `{Binding Source={x:Static ...}}` on the slider limits.
 - `BeatValue` (the time signature's denominator) is only displayed and stored in presets; it doesn't affect timing.
 - Sounds are synthesized sine bursts; a `SoundProfile` is just three frequencies. There are no audio files.
-- `PresetService` stores JSON at `%LocalAppData%\MetronomeApp\presets.json`. The `Preset` property names are the file format. An unparsable file is copied to `presets.json.bak`.
+- `PresetService` stores JSON at `%LocalAppData%\MetronomeApp\presets.json`. The `Preset` property names are the file format. An unparsable file is copied to `presets.json.bak`. Saving replaces the whole file, so the view model won't save until a load has succeeded.
 - The tempo range is `TempoRange` (20–240). The `Bpm` property itself is not validated; `LoadPreset` clamps file values.

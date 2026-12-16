@@ -14,16 +14,21 @@ public partial class MainViewModel : ObservableObject
 
     private readonly IMetronomeTimer _timer;
     private readonly IAudioService _audio;
+    private readonly IAudioOutput _output;
     private readonly IPresetService _presetService;
     private readonly BeatSequencer _sequencer = new();
     private readonly TempoTrainer _trainer = new();
     private readonly AutoStopCountdown _countdown;
     private readonly TapTempo _tapTempo;
 
-    // Keeps a tick on the timer thread from interleaving with start/stop on the UI thread.
+    // Keeps an audio tick from interleaving with start/stop on the UI thread.
     // Must stay re-entrant: a tick can change Bpm, which locks again in UpdateTimerInterval.
     // Ticks wait for it instead of using TryEnter, so contention never drops a click.
     private readonly Lock _playbackLock = new();
+    private Action? _currentTick;
+    private long _runId;
+    private int _displayedSeconds = -1;
+    private bool _presetsLoaded;
 
     [ObservableProperty]
     public partial int Bpm { get; set; } = 120;
@@ -59,8 +64,22 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial bool BeatPulseToggle { get; set; }
 
-    [ObservableProperty]
-    public partial bool IsAutoStopEnabled { get; set; }
+    public bool IsAutoStopEnabled
+    {
+        get;
+        set
+        {
+            lock (_playbackLock)
+            {
+                if (value && !field && IsRunning)
+                {
+                    StartCountdown();
+                }
+
+                SetProperty(ref field, value);
+            }
+        }
+    }
 
     [ObservableProperty]
     public partial int AutoStopMinutes { get; set; } = 5;
@@ -83,21 +102,29 @@ public partial class MainViewModel : ObservableObject
     public MainViewModel(
         IMetronomeTimer timer,
         IAudioService audio,
+        IAudioOutput output,
         IPresetService presetService,
         TimeProvider timeProvider)
     {
         _timer = timer;
         _audio = audio;
+        _output = output;
         _presetService = presetService;
         _countdown = new AutoStopCountdown(timeProvider);
         _tapTempo = new TapTempo(timeProvider);
-        SavedPresets = new ObservableCollection<Preset>(presetService.LoadPresets());
 
-        _timer.Tick += OnTimerTick;
+        _output.Failed += OnAudioFailed;
+        EnsurePresetsLoaded();
     }
 
-    public ObservableCollection<Preset> SavedPresets { get; }
-    
+    public ObservableCollection<Preset> SavedPresets { get; } = [];
+
+    [ObservableProperty]
+    public partial bool PresetSaveFailed { get; private set; }
+
+    [ObservableProperty]
+    public partial bool AudioFailed { get; private set; }
+
     private double IntervalMs => 60000.0 / Bpm / (int)Subdivision;
 
     [RelayCommand]
@@ -134,15 +161,20 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void SaveCurrentAsPreset()
     {
-        SavedPresets.Add(new Preset
+        var preset = new Preset
         {
             Name = $"Preset {Bpm} BPM",
             Bpm = Bpm,
             BeatsPerMeasure = BeatsPerMeasure,
             BeatValue = BeatValue,
             Subdivision = Subdivision
-        });
-        _presetService.SavePresets(SavedPresets);
+        };
+        // Saving replaces the whole file, so never save before the stored presets have been read.
+        PresetSaveFailed = !EnsurePresetsLoaded() || !_presetService.SavePresets(SavedPresets.Append(preset));
+        if (!PresetSaveFailed)
+        {
+            SavedPresets.Add(preset);
+        }
     }
 
     [RelayCommand]
@@ -164,22 +196,52 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSubdivisionChanged(Subdivision value) => UpdateTimerInterval();
 
-    partial void OnIsAutoStopEnabledChanged(bool value)
+    private bool EnsurePresetsLoaded()
     {
-        if (value && IsRunning)
+        if (_presetsLoaded)
         {
-            StartCountdown();
+            return true;
         }
+
+        if (!_presetService.TryLoadPresets(out var presets))
+        {
+            return false;
+        }
+
+        foreach (var preset in presets)
+        {
+            SavedPresets.Add(preset);
+        }
+
+        _presetsLoaded = true;
+        return true;
     }
 
     private void Start()
     {
+        AudioFailed = !_output.EnsurePlaying();
+        if (AudioFailed)
+        {
+            return;
+        }
+
         if (IsAutoStopEnabled)
         {
             StartCountdown();
         }
 
-        // Set before starting: the first tick can arrive immediately.
+        var runId = ++_runId;
+        _currentTick = () =>
+        {
+            lock (_playbackLock)
+            {
+                if (runId == _runId)
+                {
+                    OnTimerTick();
+                }
+            }
+        };
+        _timer.Tick += _currentTick;
         IsRunning = true;
         _timer.Start(IntervalMs);
     }
@@ -187,6 +249,8 @@ public partial class MainViewModel : ObservableObject
     private void Stop()
     {
         _timer.Stop();
+        _timer.Tick -= _currentTick;
+        _currentTick = null;
         IsRunning = false;
 
         _sequencer.Reset();
@@ -194,6 +258,19 @@ public partial class MainViewModel : ObservableObject
         CurrentBeat = 0;
         CurrentSubdivision = 0;
         IsVisualAccent = false; // so the first accent after a restart pulses again
+    }
+
+    // The audio device is the clock, so playback can't continue without it.
+    private void OnAudioFailed()
+    {
+        lock (_playbackLock)
+        {
+            if (IsRunning)
+            {
+                Stop();
+                AudioFailed = true;
+            }
+        }
     }
 
     private void UpdateTimerInterval()
@@ -209,27 +286,24 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    // Runs on the timer thread; WPF marshals the property notifications to the UI.
+    // Runs under the playback lock; WPF marshals the property notifications to the UI.
     private void OnTimerTick()
     {
-        lock (_playbackLock)
+        if (!IsRunning || !UpdateCountdown())
         {
-            if (!IsRunning || !UpdateCountdown())
-            {
-                return;
-            }
+            return;
+        }
 
-            var tick = _sequencer.Next(BeatsPerMeasure, (int)Subdivision);
-            CurrentBeat = tick.Beat;
-            CurrentSubdivision = tick.Subdivision;
+        var tick = _sequencer.Next(BeatsPerMeasure, (int)Subdivision);
+        CurrentBeat = tick.Beat;
+        CurrentSubdivision = tick.Subdivision;
 
-            _audio.PlayClick(tick.ClickType, SelectedSound, Volume);
-            PulseIndicator(tick);
+        _audio.PlayClick(tick.ClickType, SelectedSound, Volume);
+        PulseIndicator(tick);
 
-            if (tick.EndsMeasure && IsTrainerEnabled)
-            {
-                Bpm = _trainer.CompleteMeasure(Bpm, TrainerTargetBpm, TrainerBpmStep, TrainerMeasureInterval);
-            }
+        if (tick.EndsMeasure && IsTrainerEnabled)
+        {
+            Bpm = _trainer.CompleteMeasure(Bpm, TrainerTargetBpm, TrainerBpmStep, TrainerMeasureInterval);
         }
     }
 
@@ -261,8 +335,7 @@ public partial class MainViewModel : ObservableObject
             return true;
         }
 
-        ShowTimeRemaining();
-        if (!_countdown.IsExpired)
+        if (ShowTimeRemaining())
         {
             return true;
         }
@@ -271,9 +344,16 @@ public partial class MainViewModel : ObservableObject
         return false;
     }
 
-    private void ShowTimeRemaining()
+    private bool ShowTimeRemaining()
     {
         var remaining = _countdown.Remaining;
-        TimeRemainingDisplay = $"{(int)remaining.TotalMinutes:00}:{remaining.Seconds:00}";
+        var seconds = (int)remaining.TotalSeconds;
+        if (_displayedSeconds != seconds)
+        {
+            _displayedSeconds = seconds;
+            TimeRemainingDisplay = $"{seconds / 60:00}:{seconds % 60:00}";
+        }
+
+        return remaining > TimeSpan.Zero;
     }
 }

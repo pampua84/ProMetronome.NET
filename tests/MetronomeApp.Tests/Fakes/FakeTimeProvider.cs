@@ -7,7 +7,13 @@ internal sealed class FakeTimeProvider : TimeProvider
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-    public override long GetTimestamp() => _ticks;
+    public int TimestampReads { get; private set; }
+
+    public override long GetTimestamp()
+    {
+        TimestampReads++;
+        return _ticks;
+    }
 
     public void Advance(TimeSpan by) => _ticks += by.Ticks;
 }

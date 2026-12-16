@@ -1,92 +1,55 @@
-﻿using System.Diagnostics;
+﻿namespace MetronomeApp.Services;
 
-namespace MetronomeApp.Services;
-
-/// <summary>
-/// A high-precision timer using a dedicated thread and Stopwatch.
-/// This avoids UI thread jitter and provides accurate timing for the metronome.
-/// </summary>
+/// <summary>Advances on the output device's frame clock, not a separate polling thread.</summary>
 public sealed class HighPrecisionTimer : IMetronomeTimer
 {
-    private readonly Lock _lock = new();
-    private CancellationTokenSource? _currentRun;
-    private double _intervalMs;
+    internal const int SampleRate = 44100;
+    private volatile Run? _currentRun;
+
+    private sealed class Run(Action? tick, double interval)
+    {
+        public readonly Action? Tick = tick;
+        public double Interval = interval;
+        public double NextFrame;
+        public long Position;
+    }
 
     public event Action? Tick;
 
     public void Start(double intervalMs)
     {
-        lock (_lock)
+        _currentRun ??= new Run(Tick, Frames(intervalMs));
+    }
+
+    public void Stop() => _currentRun = null;
+
+    public void UpdateInterval(double intervalMs)
+    {
+        if (_currentRun is { } run)
         {
-            if (_currentRun is not null)
-            {
-                return;
-            }
-
-            UpdateInterval(intervalMs);
-
-            // Each run has its own token, so a thread that is still finishing can't be revived by a restart.
-            _currentRun = new CancellationTokenSource();
-            var token = _currentRun.Token;
-            new Thread(() => RunLoop(token))
-            {
-                IsBackground = true,
-                Priority = ThreadPriority.Highest,
-                Name = "MetronomeTimerThread"
-            }.Start();
+            Volatile.Write(ref run.Interval, Frames(intervalMs));
         }
     }
 
-    public void Stop()
+    private static double Frames(double ms) => Math.Clamp(double.IsFinite(ms) ? ms : 1000, 1, 60000) * SampleRate / 1000;
+
+    // Only the audio reader advances Position. Round the absolute deadline, never the interval.
+    internal int NextBlock(int available)
     {
-        lock (_lock)
+        var run = _currentRun;
+        if (run is null)
         {
-            _currentRun?.Cancel();
-            _currentRun = null;
-        }
-    }
-
-    public void UpdateInterval(double intervalMs) => Volatile.Write(ref _intervalMs, intervalMs);
-
-    private void RunLoop(CancellationToken token)
-    {
-        var stopwatch = Stopwatch.StartNew();
-        double nextTickTime = 0;
-
-        while (!token.IsCancellationRequested)
-        {
-            var currentTime = stopwatch.Elapsed.TotalMilliseconds;
-            if (currentTime >= nextTickTime)
-            {
-                Tick?.Invoke();
-
-                var interval = Volatile.Read(ref _intervalMs);
-                nextTickTime += interval;
-
-                // Don't burst to catch up if we're too far behind.
-                if (currentTime > nextTickTime + interval)
-                {
-                    nextTickTime = currentTime + interval;
-                }
-            }
-
-            WaitTowards(stopwatch, nextTickTime);
-        }
-    }
-
-    // Sleeps while there is time to spare, then spins for sub-millisecond precision.
-    private static void WaitTowards(Stopwatch stopwatch, double targetTime)
-    {
-        var remaining = targetTime - stopwatch.Elapsed.TotalMilliseconds;
-        if (remaining > 1)
-        {
-            Thread.Sleep(1);
-            return;
+            return available;
         }
 
-        while (stopwatch.Elapsed.TotalMilliseconds < targetTime)
+        if (run.Position == (long)Math.Round(run.NextFrame))
         {
-            Thread.SpinWait(10);
+            run.Tick?.Invoke();
+            run.NextFrame += Volatile.Read(ref run.Interval);
         }
+
+        var frames = (int)Math.Min(available, (long)Math.Round(run.NextFrame) - run.Position);
+        run.Position += frames;
+        return frames;
     }
 }

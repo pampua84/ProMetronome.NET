@@ -13,59 +13,88 @@ public sealed class PresetService(string filePath) : IPresetService
         "MetronomeApp",
         "presets.json");
 
-    public IReadOnlyList<Preset> LoadPresets()
+    public bool TryLoadPresets(out IReadOnlyList<Preset> presets)
     {
+        presets = [];
         try
         {
-            if (!File.Exists(filePath))
-            {
-                return [];
-            }
-
-            var presets = JsonSerializer.Deserialize<List<Preset?>>(File.ReadAllText(filePath));
-            return presets?.OfType<Preset>().ToList() ?? [];
+            var stored = JsonSerializer.Deserialize<List<Preset?>>(File.ReadAllText(filePath));
+            presets = stored?.OfType<Preset>().ToList() ?? [];
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return true;
         }
         catch (JsonException exception)
         {
             Trace.TraceWarning($"Preset file is not valid JSON: {exception.Message}");
-            BackUpUnreadableFile();
-            return [];
+            return TryBackUpUnreadableFile();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"Could not read presets: {exception.Message}");
-            return [];
+            return false;
         }
     }
 
-    public void SavePresets(IEnumerable<Preset> presets)
+    public bool SavePresets(IEnumerable<Preset> presets)
     {
+        string? temporary = null;
         try
         {
-            var folder = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(folder))
+            var destination = Path.GetFullPath(filePath);
+            var folder = Path.GetDirectoryName(destination)!;
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, Path.GetRandomFileName());
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                Directory.CreateDirectory(folder);
+                temporary = path;
+                JsonSerializer.Serialize(stream, presets);
+                stream.Flush(flushToDisk: true);
             }
 
-            File.WriteAllText(filePath, JsonSerializer.Serialize(presets));
+            File.Move(path, destination, overwrite: true);
+            temporary = null;
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"Could not save presets: {exception.Message}");
+            return false;
+        }
+        finally
+        {
+            if (temporary is not null)
+            {
+                try
+                {
+                    File.Delete(temporary);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Trace.TraceWarning($"Could not remove temporary preset file: {exception.Message}");
+                }
+            }
         }
     }
 
     // The next save overwrites the file, so keep a copy the user can recover from.
-    private void BackUpUnreadableFile()
+    private bool TryBackUpUnreadableFile()
     {
         try
         {
             File.Copy(filePath, filePath + ".bak", overwrite: true);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"Could not back up presets: {exception.Message}");
+            return false;
         }
     }
 }
