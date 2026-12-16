@@ -1,3 +1,8 @@
 <Solution>
-  <Project Path="MetronomeApp.csproj" Type="Classic C#" />
+  <Folder Name="/src/">
+    <Project Path="src/MetronomeApp/MetronomeApp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MetronomeApp.Tests/MetronomeApp.Tests.csproj" />
+  </Folder>
 </Solution>
