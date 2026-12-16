@@ -12,9 +12,10 @@ public class MainViewModelTests
     private readonly FakeAudioOutput _output = new();
     private readonly FakeTimeProvider _time = new();
     private readonly FakePresetService _presets = new();
+    private readonly FakeThemeService _theme = new();
 
     private MainViewModel CreateViewModel(FakePresetService? presets = null) =>
-        new(_timer, _audio, _output, presets ?? _presets, _time);
+        new(_timer, _audio, _output, presets ?? _presets, _theme, _time);
 
     private MainViewModel CreateRunningViewModel()
     {
@@ -124,7 +125,7 @@ public class MainViewModelTests
     {
         var timer = new HighPrecisionTimer();
         var reader = new AudioService(timer);
-        var viewModel = new MainViewModel(timer, _audio, _output, _presets, _time);
+        var viewModel = new MainViewModel(timer, _audio, _output, _presets, _theme, _time);
         setUp(viewModel);
         viewModel.ToggleStartStopCommand.Execute(null);
 
@@ -311,6 +312,37 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void Changing_the_duration_while_running_restarts_the_countdown()
+    {
+        var viewModel = CreateRunningViewModel();
+        viewModel.IsAutoStopEnabled = true;
+        _time.Advance(TimeSpan.FromMinutes(4));
+
+        viewModel.AutoStopPlusCommand.Execute(null);
+        Assert.Equal("06:00", viewModel.TimeRemainingDisplay);
+
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _timer.Fire();
+        Assert.True(viewModel.IsRunning);
+    }
+
+    [Theory]
+    [InlineData(1, 2, 1)]
+    [InlineData(999, 999, 998)]
+    public void Auto_stop_buttons_stay_within_range(int start, int afterPlus, int afterMinus)
+    {
+        var viewModel = CreateViewModel();
+
+        viewModel.AutoStopMinutes = start;
+        viewModel.AutoStopPlusCommand.Execute(null);
+        Assert.Equal(afterPlus, viewModel.AutoStopMinutes);
+
+        viewModel.AutoStopMinutes = start;
+        viewModel.AutoStopMinusCommand.Execute(null);
+        Assert.Equal(afterMinus, viewModel.AutoStopMinutes);
+    }
+
+    [Fact]
     public void Time_remaining_shows_durations_over_an_hour()
     {
         var viewModel = CreateViewModel();
@@ -421,7 +453,7 @@ public class MainViewModelTests
                 players.Add(player);
                 return player;
             });
-        var viewModel = new MainViewModel(_timer, _audio, output, _presets, _time);
+        var viewModel = new MainViewModel(_timer, _audio, output, _presets, _theme, _time);
 
         viewModel.ToggleStartStopCommand.Execute(null);
 
@@ -463,11 +495,98 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void Loading_a_preset_without_a_time_signature_keeps_it()
+    {
+        var viewModel = CreateViewModel();
+
+        viewModel.LoadPresetCommand.Execute(new Preset { BeatsPerMeasure = 0 });
+
+        Assert.Equal((0, false), (viewModel.BeatsPerMeasure, viewModel.HasTimeSignature));
+    }
+
+    [Fact]
+    public void Without_a_time_signature_every_beat_pulses_alike_and_the_trainer_counts_beats()
+    {
+        var viewModel = CreateRunningViewModel();
+        viewModel.BeatsPerMeasure = 0;
+        viewModel.IsTrainerEnabled = true;
+        viewModel.TrainerMeasureInterval = 2;
+
+        _timer.Fire(2);
+        Assert.Equal(120, viewModel.Bpm);
+        Assert.Equal((false, false), (viewModel.IsVisualAccent, viewModel.BeatPulseToggle)); // toggled twice
+
+        _timer.Fire();
+        Assert.Equal(125, viewModel.Bpm);
+        Assert.All(_audio.ClickTypes, type => Assert.Equal(ClickType.Beat, type));
+    }
+
+    [Fact]
+    public void Adding_a_time_signature_makes_the_trainer_count_measures_from_zero()
+    {
+        var viewModel = CreateRunningViewModel();
+        viewModel.BeatsPerMeasure = 0;
+        viewModel.IsTrainerEnabled = true;
+        viewModel.TrainerMeasureInterval = 4;
+        _timer.Fire(4); // the fourth beat would raise the tempo on the next click
+
+        viewModel.BeatsPerMeasure = 4;
+        _timer.Fire(16);
+        Assert.Equal(120, viewModel.Bpm);
+
+        _timer.Fire();
+        Assert.Equal(125, viewModel.Bpm);
+    }
+
+    [Fact]
+    public void Removing_the_time_signature_makes_the_trainer_count_beats_from_zero()
+    {
+        var viewModel = CreateRunningViewModel();
+        viewModel.IsTrainerEnabled = true;
+        viewModel.TrainerMeasureInterval = 2;
+        _timer.Fire(8); // the second measure would raise the tempo on the next click
+
+        viewModel.BeatsPerMeasure = 0;
+        _timer.Fire(2);
+        Assert.Equal(120, viewModel.Bpm);
+
+        _timer.Fire();
+        Assert.Equal(125, viewModel.Bpm);
+    }
+
+    [Fact]
+    public void Switching_between_time_signatures_keeps_the_trainer_count()
+    {
+        var viewModel = CreateRunningViewModel();
+        viewModel.IsTrainerEnabled = true;
+        viewModel.TrainerMeasureInterval = 1;
+        _timer.Fire(4);
+
+        viewModel.BeatsPerMeasure = 3;
+        _timer.Fire();
+
+        Assert.Equal(125, viewModel.Bpm);
+    }
+
+    [Fact]
+    public void Changing_the_theme_updates_the_view()
+    {
+        var viewModel = CreateViewModel();
+        var changes = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        viewModel.ChangeThemeCommand.Execute(AppTheme.Light);
+
+        Assert.Equal(AppTheme.Light, viewModel.Theme);
+        Assert.Equal([nameof(MainViewModel.Theme)], changes);
+    }
+
+    [Fact]
     public void Loading_an_invalid_preset_keeps_values_in_range()
     {
         var viewModel = CreateViewModel();
 
-        viewModel.LoadPresetCommand.Execute(new Preset { Bpm = 0, BeatsPerMeasure = 0, Subdivision = 0 });
+        viewModel.LoadPresetCommand.Execute(new Preset { Bpm = 0, BeatsPerMeasure = 1, Subdivision = 0 });
 
         Assert.Equal((20, 2, Subdivision.Quarter),
             (viewModel.Bpm, viewModel.BeatsPerMeasure, viewModel.Subdivision));

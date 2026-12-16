@@ -1,4 +1,5 @@
 ﻿using System.Windows;
+using MetronomeApp.Models;
 using MetronomeApp.Services;
 using MetronomeApp.ViewModels;
 using NAudio.Wave;
@@ -24,10 +25,18 @@ public partial class App
             audio,
             _output,
             new PresetService(PresetService.DefaultFilePath),
+            new ThemeService(ThemeService.DefaultFilePath, ApplyTheme),
             TimeProvider.System);
 
         new MainWindow { DataContext = viewModel }.Show();
     }
+
+    // Controls.xaml looks every colour up with DynamicResource, so replacing the palette recolours the app.
+    public void ApplyTheme(AppTheme theme) =>
+        Resources.MergedDictionaries[0] = new ResourceDictionary
+        {
+            Source = new Uri($"pack://application:,,,/MetronomeApp;component/Resources/{theme}Palette.xaml")
+        };
 
     protected override void OnExit(ExitEventArgs e)
     {

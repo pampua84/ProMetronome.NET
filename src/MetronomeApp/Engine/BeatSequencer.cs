@@ -11,7 +11,10 @@ public sealed class BeatSequencer
     /// <summary>The subdivision of the current beat; a change only takes effect when the next beat starts.</summary>
     public int SubdivisionsPerBeat { get; private set; } = 1;
 
-    /// <summary>Returns the current tick and advances to the following one.</summary>
+    /// <summary>
+    /// Returns the current tick and advances to the following one. With 0 beats per measure there is no time
+    /// signature: no beat is accented and each one counts as a measure.
+    /// </summary>
     public BeatTick Next(int beatsPerMeasure, int subdivisionsPerBeat)
     {
         var beat = _nextBeat;
@@ -36,7 +39,7 @@ public sealed class BeatSequencer
             }
         }
 
-        return new BeatTick(beat, subdivision, endsMeasure);
+        return new BeatTick(beat, subdivision, endsMeasure, HasTimeSignature: beatsPerMeasure > 0);
     }
 
     public void Reset()

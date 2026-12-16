@@ -11,11 +11,13 @@ public partial class MainViewModel : ObservableObject
 {
     private const int MinBeatsPerMeasure = 2;
     private const int MaxBeatsPerMeasure = 8;
+    private const int MaxAutoStopMinutes = 999;
 
     private readonly IMetronomeTimer _timer;
     private readonly IAudioService _audio;
     private readonly IAudioOutput _output;
     private readonly IPresetService _presetService;
+    private readonly IThemeService _themeService;
     private readonly BeatSequencer _sequencer = new();
     private readonly TempoTrainer _trainer = new();
     private readonly AutoStopCountdown _countdown;
@@ -34,8 +36,30 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial int Bpm { get; set; } = 120;
 
-    [ObservableProperty]
-    public partial int BeatsPerMeasure { get; set; } = 4;
+    /// <summary>0 means no time signature: no accent, and the trainer counts beats instead of measures.</summary>
+    public int BeatsPerMeasure
+    {
+        get;
+        set
+        {
+            // One lock for the value and the reset, so no tick can count the old unit in between.
+            lock (_playbackLock)
+            {
+                var hadTimeSignature = HasTimeSignature;
+                if (!SetProperty(ref field, value) || HasTimeSignature == hadTimeSignature)
+                {
+                    return;
+                }
+
+                // The trainer now counts measures instead of beats, or the other way round.
+                _trainer.Reset();
+                _trainerMeasureEnded = false;
+                OnPropertyChanged(nameof(HasTimeSignature));
+            }
+        }
+    } = 4;
+
+    public bool HasTimeSignature => BeatsPerMeasure > 0;
 
     [ObservableProperty]
     public partial int BeatValue { get; set; } = 4;
@@ -105,12 +129,14 @@ public partial class MainViewModel : ObservableObject
         IAudioService audio,
         IAudioOutput output,
         IPresetService presetService,
+        IThemeService themeService,
         TimeProvider timeProvider)
     {
         _timer = timer;
         _audio = audio;
         _output = output;
         _presetService = presetService;
+        _themeService = themeService;
         _countdown = new AutoStopCountdown(timeProvider);
         _tapTempo = new TapTempo(timeProvider);
 
@@ -119,6 +145,8 @@ public partial class MainViewModel : ObservableObject
     }
 
     public ObservableCollection<Preset> SavedPresets { get; } = [];
+
+    public AppTheme Theme => _themeService.Current;
 
     [ObservableProperty]
     public partial bool PresetSaveFailed { get; private set; }
@@ -152,10 +180,25 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void BpmPlus() => Bpm = TempoRange.Clamp(Bpm + 1);
+    private void BpmPlus() => NudgeBpm(1);
 
     [RelayCommand]
-    private void BpmMinus() => Bpm = TempoRange.Clamp(Bpm - 1);
+    private void BpmMinus() => NudgeBpm(-1);
+
+    public void NudgeBpm(int delta) => Bpm = TempoRange.Clamp(Bpm + delta);
+
+    [RelayCommand]
+    private void AutoStopPlus() => AutoStopMinutes = Math.Min(AutoStopMinutes + 1, MaxAutoStopMinutes);
+
+    [RelayCommand]
+    private void AutoStopMinus() => AutoStopMinutes = Math.Max(AutoStopMinutes - 1, 1);
+
+    [RelayCommand]
+    private void ChangeTheme(AppTheme theme)
+    {
+        _themeService.Change(theme);
+        OnPropertyChanged(nameof(Theme));
+    }
 
     [RelayCommand]
     private void SaveCurrentAsPreset()
@@ -186,12 +229,26 @@ public partial class MainViewModel : ObservableObject
 
         // The file can be edited by hand, so don't trust its values.
         Bpm = TempoRange.Clamp(preset.Bpm);
-        BeatsPerMeasure = Math.Clamp(preset.BeatsPerMeasure, MinBeatsPerMeasure, MaxBeatsPerMeasure);
+        BeatsPerMeasure = preset.BeatsPerMeasure == 0
+            ? 0
+            : Math.Clamp(preset.BeatsPerMeasure, MinBeatsPerMeasure, MaxBeatsPerMeasure);
         BeatValue = preset.BeatValue;
         Subdivision = Enum.IsDefined(preset.Subdivision) ? preset.Subdivision : Subdivision.Quarter;
     }
 
     partial void OnBpmChanged(int value) => UpdateTimerInterval();
+
+    // A new duration counts from now, like enabling auto-stop during playback.
+    partial void OnAutoStopMinutesChanged(int value)
+    {
+        lock (_playbackLock)
+        {
+            if (IsRunning && IsAutoStopEnabled)
+            {
+                StartCountdown();
+            }
+        }
+    }
 
     partial void OnIsTrainerEnabledChanged(bool value)
     {

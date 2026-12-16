@@ -4,7 +4,10 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="Resources/DarkTheme.xaml"/>
+                <!-- The palette must stay first: App.ApplyTheme replaces it. -->
+                <ResourceDictionary Source="Resources/DarkPalette.xaml"/>
+                <ResourceDictionary Source="Resources/NoteIcons.xaml"/>
+                <ResourceDictionary Source="Resources/Controls.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

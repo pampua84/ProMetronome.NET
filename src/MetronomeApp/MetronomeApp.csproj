@@ -6,7 +6,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\metronome.ico</ApplicationIcon>
+    <Product>Pro Metronome</Product>
+    <AssemblyTitle>Pro Metronome</AssemblyTitle>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\metronome.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="NAudio" Version="3.3.0" />

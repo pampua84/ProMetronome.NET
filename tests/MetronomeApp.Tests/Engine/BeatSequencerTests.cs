@@ -49,6 +49,17 @@ public class BeatSequencerTests
     }
 
     [Fact]
+    public void Without_a_time_signature_no_beat_is_accented_and_each_one_ends_a_measure()
+    {
+        var ticks = Enumerable.Range(0, 4).Select(_ => _sequencer.Next(0, 2)).ToList();
+
+        Assert.Equal(
+            [ClickType.Beat, ClickType.Subdivision, ClickType.Beat, ClickType.Subdivision],
+            ticks.Select(tick => tick.ClickType));
+        Assert.Equal([false, true, false, true], ticks.Select(tick => tick.EndsMeasure));
+    }
+
+    [Fact]
     public void Reset_goes_back_to_the_first_beat()
     {
         _sequencer.Next(4, 2);

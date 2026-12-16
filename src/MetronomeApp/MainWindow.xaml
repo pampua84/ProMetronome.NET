@@ -4,219 +4,318 @@
         xmlns:markup="clr-namespace:MetronomeApp.Markup"
         xmlns:models="clr-namespace:MetronomeApp.Models"
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
-        Title="Pro Metronome" Height="650" Width="850"
-        Background="{StaticResource BackgroundBrush}">
+        Title="Pro Metronome" Icon="Assets/metronome.ico"
+        Width="866" Height="718" MinWidth="716" MinHeight="628"
+        FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True"
+        Background="{DynamicResource BackgroundBrush}" Foreground="{DynamicResource TextBrush}"
+        markup:TitleBar.IsDark="{Binding Theme, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:AppTheme.Dark}}">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
 
-        <Style x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="FontSize" Value="22"/>
+        <Style x:Key="SectionHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="21"/>
             <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Margin" Value="0,15,0,15"/>
-            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
         </Style>
 
-        <Style x:Key="SectionSeparator" TargetType="Separator">
-            <Setter Property="Background" Value="{StaticResource PrimaryBrush}"/>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,0,0,5"/>
+        </Style>
+
+        <Style x:Key="ErrorText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+
+        <Style x:Key="SectionSeparator" TargetType="Rectangle">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Fill" Value="{DynamicResource PrimaryBrush}"/>
             <Setter Property="Opacity" Value="0.3"/>
-            <Setter Property="Margin" Value="0,20,0,10"/>
+            <Setter Property="Margin" Value="0,24,0,25"/>
         </Style>
 
-        <Style x:Key="RoundButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Width" Value="50"/>
-            <Setter Property="Height" Value="50"/>
-            <Setter Property="Margin" Value="10"/>
-            <Setter Property="FontSize" Value="24"/>
-            <Style.Resources>
-                <Style TargetType="Border">
-                    <Setter Property="CornerRadius" Value="25"/>
-                </Style>
-            </Style.Resources>
-        </Style>
-
-        <Storyboard x:Key="AccentPulse">
-            <ColorAnimation Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
-                            To="#CF6679" Duration="0:0:0.1" AutoReverse="True" FillBehavior="Stop"/>
-        </Storyboard>
-
-        <!-- FillBehavior="Stop" is required: a held beat pulse would mask the accent pulse. -->
-        <Storyboard x:Key="BeatPulse">
-            <ColorAnimation Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
-                            To="#BB86FC" Duration="0:0:0.05" AutoReverse="True" FillBehavior="Stop"/>
+        <!-- Fading an overlay instead of animating a colour lets the pulse follow the theme. -->
+        <Storyboard x:Key="Pulse">
+            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0" Duration="0:0:0.15" FillBehavior="Stop"/>
         </Storyboard>
     </Window.Resources>
 
-    <Grid Margin="20">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="2*"/>
-            <ColumnDefinition Width="1.2*"/>
-        </Grid.ColumnDefinitions>
+    <DockPanel>
+        <Menu DockPanel.Dock="Top" Padding="4,2">
+            <MenuItem Header="_View">
+                <MenuItem Header="_Dark mode" Command="{Binding ChangeThemeCommand}" CommandParameter="{x:Static models:AppTheme.Dark}"
+                          IsChecked="{Binding Theme, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:AppTheme.Dark}}"/>
+                <MenuItem Header="_Light mode" Command="{Binding ChangeThemeCommand}" CommandParameter="{x:Static models:AppTheme.Light}"
+                          IsChecked="{Binding Theme, Mode=OneWay, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:AppTheme.Light}}"/>
+            </MenuItem>
+        </Menu>
 
-        <!-- Main Metronome Area -->
-        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-            
-            <!-- Visual Indicator -->
-            <Border Width="120" Height="120" CornerRadius="60" Margin="20" HorizontalAlignment="Center">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsVisualAccent}" Value="True">
-                                <DataTrigger.EnterActions>
-                                    <BeginStoryboard Storyboard="{StaticResource AccentPulse}"/>
-                                </DataTrigger.EnterActions>
-                            </DataTrigger>
-                            <!-- Toggles once per non-accent beat, so pulse on both edges. -->
-                            <DataTrigger Binding="{Binding BeatPulseToggle}" Value="True">
-                                <DataTrigger.EnterActions>
-                                    <BeginStoryboard Storyboard="{StaticResource BeatPulse}"/>
-                                </DataTrigger.EnterActions>
-                                <DataTrigger.ExitActions>
-                                    <BeginStoryboard Storyboard="{StaticResource BeatPulse}"/>
-                                </DataTrigger.ExitActions>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-            </Border>
+        <Grid Margin="20,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="1.2*" MinWidth="250" MaxWidth="380"/>
+            </Grid.ColumnDefinitions>
 
-            <!-- BPM Display -->
-            <TextBlock Text="{Binding Bpm}" FontSize="96" FontWeight="Bold" HorizontalAlignment="Center"/>
-            <TextBlock Text="BPM" FontSize="24" HorizontalAlignment="Center" Margin="0,-15,0,20" Foreground="{StaticResource PrimaryBrush}"/>
+            <!-- Main Metronome Area: the transparent background makes all of it react to the mouse wheel. -->
+            <Grid Background="Transparent" MouseWheel="OnMainAreaMouseWheel">
+                <StackPanel VerticalAlignment="Center">
 
-            <!-- BPM Slider -->
-            <Slider Minimum="{Binding Source={x:Static models:TempoRange.Minimum}}" Maximum="{Binding Source={x:Static models:TempoRange.Maximum}}" Value="{Binding Bpm}" Margin="60,0" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                    <!-- Visual Indicator -->
+                    <Grid Width="120" Height="120" Margin="0,0,0,12">
+                        <Ellipse Fill="{DynamicResource PulseBrush}"/>
+                        <Ellipse Fill="{DynamicResource AccentBrush}">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsVisualAccent}" Value="True">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard Storyboard="{StaticResource Pulse}"/>
+                                            </DataTrigger.EnterActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <Ellipse Fill="{DynamicResource PrimaryBrush}">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Style.Triggers>
+                                        <!-- Toggles once per non-accent beat, so pulse on both edges. -->
+                                        <DataTrigger Binding="{Binding BeatPulseToggle}" Value="True">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard Storyboard="{StaticResource Pulse}"/>
+                                            </DataTrigger.EnterActions>
+                                            <DataTrigger.ExitActions>
+                                                <BeginStoryboard Storyboard="{StaticResource Pulse}"/>
+                                            </DataTrigger.ExitActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                    </Grid>
 
-            <!-- BPM Controls -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="15">
-                <Button Content="-" Command="{Binding BpmMinusCommand}" Style="{StaticResource RoundButton}"/>
-                <Button Content="TAP" Command="{Binding TapTempoCommand}" Width="100" Height="50" Margin="10" FontWeight="Bold"/>
-                <Button Content="+" Command="{Binding BpmPlusCommand}" Style="{StaticResource RoundButton}"/>
-            </StackPanel>
+                    <!-- BPM Display -->
+                    <TextBlock Text="{Binding Bpm}" FontSize="96" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="BPM" FontSize="24" HorizontalAlignment="Center" Margin="0,-18,0,21" Foreground="{DynamicResource PrimaryBrush}"/>
 
-            <!-- Start/Stop -->
-            <Button Command="{Binding ToggleStartStopCommand}" Width="180" Height="70" Margin="20" FontSize="28" FontWeight="Bold">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                        <Setter Property="Content" Value="START"/>
-                        <Setter Property="Background" Value="{StaticResource PrimaryBrush}"/>
-                        <Setter Property="Foreground" Value="Black"/>
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsRunning}" Value="True">
-                                <Setter Property="Content" Value="STOP"/>
-                                <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
-                                <Setter Property="Foreground" Value="White"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
-            <TextBlock Text="Audio output unavailable. Check your audio device and press START again." TextWrapping="Wrap"
-                       Foreground="Salmon" HorizontalAlignment="Center" TextAlignment="Center"
-                       Visibility="{Binding AudioFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-        </StackPanel>
+                    <!-- BPM Slider -->
+                    <Slider Minimum="{Binding Source={x:Static models:TempoRange.Minimum}}" Maximum="{Binding Source={x:Static models:TempoRange.Maximum}}"
+                            Value="{Binding Bpm}" Height="30" Margin="60,0" MaxWidth="420" TickFrequency="1" IsSnapToTickEnabled="True"
+                            AutomationProperties.Name="Tempo"/>
 
-        <!-- Sidebar / Settings -->
-        <Border Grid.Column="1" Background="{StaticResource SurfaceBrush}" CornerRadius="15" Padding="20">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Text="SETTINGS" Style="{StaticResource SectionHeader}" Margin="0,0,0,15"/>
-                    
-                    <TextBlock Text="Time Signature" Margin="0,5"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,20">
-                        <ComboBox SelectedValue="{Binding BeatsPerMeasure}" Width="70" Height="35" >
-                            <sys:Int32>2</sys:Int32>
-                            <sys:Int32>3</sys:Int32>
-                            <sys:Int32>4</sys:Int32>
-                            <sys:Int32>5</sys:Int32>
-                            <sys:Int32>6</sys:Int32>
-                            <sys:Int32>7</sys:Int32>
-                            <sys:Int32>8</sys:Int32>
-                        </ComboBox>
-                        <TextBlock Text=" / " VerticalAlignment="Center" FontSize="24" Margin="5,0"/>
-                        <ComboBox SelectedValue="{Binding BeatValue}" Width="70" Height="35">
-                             <sys:Int32>4</sys:Int32>
-                             <sys:Int32>8</sys:Int32>
-                             <sys:Int32>16</sys:Int32>
-                        </ComboBox>
+                    <!-- BPM Controls -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,25,0,30">
+                        <Button Content="&#x2212;" Command="{Binding BpmMinusCommand}" Style="{StaticResource RoundButton}"
+                                ToolTip="Slower (Down, Shift+Down for 5)" AutomationProperties.Name="Slower"/>
+                        <Button Content="TAP" Command="{Binding TapTempoCommand}" Width="100" Height="50" Margin="20,0" FontWeight="Bold"
+                                ToolTip="Tap the tempo (T)"/>
+                        <Button Content="+" Command="{Binding BpmPlusCommand}" Style="{StaticResource RoundButton}"
+                                ToolTip="Faster (Up, Shift+Up for 5)" AutomationProperties.Name="Faster"/>
                     </StackPanel>
 
-                    <TextBlock Text="Subdivision" Margin="0,5"/>
-                    <ComboBox ItemsSource="{Binding Source={markup:EnumBindingSource {x:Type models:Subdivision}}}" 
-                              SelectedValue="{Binding Subdivision}" Height="35" Margin="0,0,0,20"/>
+                    <!-- Start/Stop -->
+                    <Button Command="{Binding ToggleStartStopCommand}" Width="180" Height="70" FontSize="28" FontWeight="Bold" ToolTip="Space">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="Content" Value="START"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource OnPrimaryBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                        <Setter Property="Content" Value="STOP"/>
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <TextBlock Text="Audio output unavailable. Check your audio device and press START again." Margin="20,12,20,0"
+                               Style="{StaticResource ErrorText}" HorizontalAlignment="Center" TextAlignment="Center"
+                               Visibility="{Binding AudioFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </StackPanel>
+            </Grid>
 
-                    <TextBlock Text="Sound Engine" Margin="0,5"/>
-                    <ComboBox ItemsSource="{Binding Source={x:Static models:SoundProfile.All}}" SelectedItem="{Binding SelectedSound}" Height="35" Margin="0,0,0,20"/>
+            <!-- Sidebar / Settings -->
+            <Border Grid.Column="1" Background="{DynamicResource SurfaceBrush}" CornerRadius="15" Padding="0,20" Margin="0,10,0,20">
+                <ScrollViewer Style="{StaticResource OverlayScrollViewer}" VerticalScrollBarVisibility="Auto" Focusable="False"
+                              PreviewMouseWheel="OnSidebarPreviewMouseWheel">
+                    <StackPanel Margin="20,0">
+                        <TextBlock Text="SETTINGS" Style="{StaticResource SectionHeader}"/>
 
-                    <TextBlock Text="Master Volume" Margin="0,5"/>
-                    <Slider Value="{Binding Volume}" Minimum="0" Maximum="1" LargeChange="0.1" Margin="0,0,0,25"/>
-
-                    <Separator Style="{StaticResource SectionSeparator}" Margin="0,10"/>
-
-                    <TextBlock Text="PRESETS" Style="{StaticResource SectionHeader}"/>
-                    <Button Content="Save Current Config" Command="{Binding SaveCurrentAsPresetCommand}" Height="40" Margin="0,0,0,15"/>
-                    <TextBlock Text="Preset not saved. Check access to the preset file and try again." TextWrapping="Wrap"
-                               Foreground="Salmon" Margin="0,0,0,10"
-                               Visibility="{Binding PresetSaveFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                    
-                    <ItemsControl ItemsSource="{Binding SavedPresets}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Content="{Binding Name}" 
-                                        Command="{Binding DataContext.LoadPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                        CommandParameter="{Binding}"
-                                        Margin="0,3" Height="35" HorizontalContentAlignment="Left" Padding="10,0"/>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <Separator Style="{StaticResource SectionSeparator}"/>
-
-                    <TextBlock Text="AUTO-STOP TIMER" Style="{StaticResource SectionHeader}"/>
-                    <CheckBox IsChecked="{Binding IsAutoStopEnabled}" Content="Enable Auto-Stop" Foreground="White" Margin="0,0,0,10"/>
-                    <StackPanel IsEnabled="{Binding IsAutoStopEnabled}">
-                        <TextBlock Text="Duration (Minutes)" Margin="0,5"/>
-                        <TextBox Text="{Binding AutoStopMinutes, UpdateSourceTrigger=PropertyChanged}" Width="60" HorizontalAlignment="Left" Margin="0,0,0,10"/>
-                        <TextBlock Text="{Binding TimeRemainingDisplay}" FontSize="18" FontWeight="Bold" Margin="0,5,0,0" 
-                                   Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                    </StackPanel>
-
-                    <Separator Style="{StaticResource SectionSeparator}"/>
-
-                    <TextBlock Text="TEMPO TRAINER" Style="{StaticResource SectionHeader}"/>
-                    
-                    <CheckBox IsChecked="{Binding IsTrainerEnabled}" Content="Enable Trainer" Foreground="White" Margin="0,0,0,10"/>
-                    
-                    <TextBlock Text="Target BPM" Margin="0,5"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
-                        <Slider Minimum="{Binding Source={x:Static models:TempoRange.Minimum}}" Maximum="{Binding Source={x:Static models:TempoRange.Maximum}}" Value="{Binding TrainerTargetBpm}" Width="130" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding TrainerTargetBpm}" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                    </StackPanel>
-                    
-                    <StackPanel Orientation="Horizontal" Margin="0,5">
-                        <StackPanel Margin="0,0,10,0">
-                            <TextBlock Text="BPM Step" Margin="0,0,0,5"/>
-                            <ComboBox SelectedValue="{Binding TrainerBpmStep}" Width="70">
-                                <sys:Int32>1</sys:Int32>
+                        <TextBlock Text="Time Signature" Style="{StaticResource FieldLabel}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,20">
+                            <ComboBox SelectedValue="{Binding BeatsPerMeasure}" Width="70" AutomationProperties.Name="Beats per measure">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock>
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{Binding}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding}" Value="0">
+                                                            <Setter Property="Text" Value="None"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                                <sys:Int32>0</sys:Int32>
                                 <sys:Int32>2</sys:Int32>
+                                <sys:Int32>3</sys:Int32>
+                                <sys:Int32>4</sys:Int32>
                                 <sys:Int32>5</sys:Int32>
-                                <sys:Int32>10</sys:Int32>
+                                <sys:Int32>6</sys:Int32>
+                                <sys:Int32>7</sys:Int32>
+                                <sys:Int32>8</sys:Int32>
                             </ComboBox>
-                        </StackPanel>
-                        <StackPanel>
-                            <TextBlock Text="Every (Measures)" Margin="0,0,0,5"/>
-                            <ComboBox SelectedValue="{Binding TrainerMeasureInterval}" Width="70">
-                                <sys:Int32>1</sys:Int32>
-                                <sys:Int32>2</sys:Int32>
+                            <TextBlock Text="/" Width="30" TextAlignment="Center" VerticalAlignment="Center" FontSize="26" Margin="0,-4,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasTimeSignature}" Value="False">
+                                                <Setter Property="Opacity" Value="0.4"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ComboBox SelectedValue="{Binding BeatValue}" IsEnabled="{Binding HasTimeSignature}" Width="70" AutomationProperties.Name="Beat value">
                                 <sys:Int32>4</sys:Int32>
                                 <sys:Int32>8</sys:Int32>
                                 <sys:Int32>16</sys:Int32>
                             </ComboBox>
                         </StackPanel>
+
+                        <TextBlock Text="Subdivision" Style="{StaticResource FieldLabel}"/>
+                        <UniformGrid Rows="1" Margin="-3,0,-3,20" KeyboardNavigation.DirectionalNavigation="Cycle">
+                            <RadioButton Style="{StaticResource IconChoice}" Content="{StaticResource QuarterIcon}"
+                                         ToolTip="Quarter notes" AutomationProperties.Name="Quarter notes"
+                                         IsChecked="{Binding Subdivision, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:Subdivision.Quarter}}"/>
+                            <RadioButton Style="{StaticResource IconChoice}" Content="{StaticResource EighthIcon}"
+                                         ToolTip="Eighth notes" AutomationProperties.Name="Eighth notes"
+                                         IsChecked="{Binding Subdivision, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:Subdivision.Eighth}}"/>
+                            <RadioButton Style="{StaticResource IconChoice}" Content="{StaticResource TripletIcon}"
+                                         ToolTip="Triplets" AutomationProperties.Name="Triplets"
+                                         IsChecked="{Binding Subdivision, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:Subdivision.Triplet}}"/>
+                            <RadioButton Style="{StaticResource IconChoice}" Content="{StaticResource SixteenthIcon}"
+                                         ToolTip="Sixteenth notes" AutomationProperties.Name="Sixteenth notes"
+                                         IsChecked="{Binding Subdivision, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:Subdivision.Sixteenth}}"/>
+                        </UniformGrid>
+
+                        <TextBlock Text="Sound Engine" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox ItemsSource="{Binding Source={x:Static models:SoundProfile.All}}" SelectedItem="{Binding SelectedSound}"
+                                  Margin="0,0,0,20" AutomationProperties.Name="Sound"/>
+
+                        <TextBlock Text="Master Volume" Style="{StaticResource FieldLabel}"/>
+                        <Slider Value="{Binding Volume}" Minimum="0" Maximum="1" LargeChange="0.1" AutomationProperties.Name="Volume"/>
+
+                        <Rectangle Style="{StaticResource SectionSeparator}"/>
+
+                        <TextBlock Text="PRESETS" Style="{StaticResource SectionHeader}"/>
+                        <Button Content="Save Current Config" Command="{Binding SaveCurrentAsPresetCommand}" Height="40" FontWeight="Bold"/>
+                        <TextBlock Text="Preset not saved. Check access to the preset file and try again." Margin="0,10,0,0"
+                                   Style="{StaticResource ErrorText}"
+                                   Visibility="{Binding PresetSaveFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                        <ItemsControl ItemsSource="{Binding SavedPresets}" Margin="0,12,0,0" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Name}"
+                                            Command="{Binding DataContext.LoadPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"
+                                            Margin="0,3,0,0" Height="35" HorizontalContentAlignment="Left" Padding="10,0"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Rectangle Style="{StaticResource SectionSeparator}"/>
+
+                        <TextBlock Text="AUTO-STOP TIMER" Style="{StaticResource SectionHeader}"/>
+                        <CheckBox IsChecked="{Binding IsAutoStopEnabled}" Content="Enable Auto-Stop" Margin="0,0,0,10"/>
+                        <TextBlock Text="Duration (Minutes)" Style="{StaticResource FieldLabel}"/>
+                        <StackPanel Orientation="Horizontal" IsEnabled="{Binding IsAutoStopEnabled}">
+                            <Button Content="&#x2212;" Command="{Binding AutoStopMinusCommand}" Style="{StaticResource SmallRoundButton}"
+                                    AutomationProperties.Name="Shorter"/>
+                            <TextBlock Text="{Binding AutoStopMinutes}" Width="70" TextAlignment="Center" VerticalAlignment="Center"
+                                       FontSize="18" FontWeight="Bold"/>
+                            <Button Content="+" Command="{Binding AutoStopPlusCommand}" Style="{StaticResource SmallRoundButton}"
+                                    AutomationProperties.Name="Longer"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding TimeRemainingDisplay}" FontSize="18" FontWeight="Bold" Margin="0,10,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsRunning}" Value="True"/>
+                                                <Condition Binding="{Binding IsAutoStopEnabled}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <Rectangle Style="{StaticResource SectionSeparator}"/>
+
+                        <TextBlock Text="TEMPO TRAINER" Style="{StaticResource SectionHeader}"/>
+                        <CheckBox IsChecked="{Binding IsTrainerEnabled}" Content="Enable Trainer" Margin="0,0,0,10"/>
+
+                        <TextBlock Text="Target BPM" Style="{StaticResource FieldLabel}"/>
+                        <DockPanel Margin="0,0,0,15">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding TrainerTargetBpm}" Width="47" FontSize="18" FontWeight="Bold"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <Slider Minimum="{Binding Source={x:Static models:TempoRange.Minimum}}" Maximum="{Binding Source={x:Static models:TempoRange.Maximum}}"
+                                    Value="{Binding TrainerTargetBpm}" TickFrequency="1" IsSnapToTickEnabled="True" AutomationProperties.Name="Target tempo"/>
+                        </DockPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Width="90">
+                                <TextBlock Text="BPM Step" Style="{StaticResource FieldLabel}"/>
+                                <ComboBox SelectedValue="{Binding TrainerBpmStep}" Width="70" HorizontalAlignment="Left" AutomationProperties.Name="BPM step">
+                                    <sys:Int32>1</sys:Int32>
+                                    <sys:Int32>2</sys:Int32>
+                                    <sys:Int32>5</sys:Int32>
+                                    <sys:Int32>10</sys:Int32>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock>
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
+                                            <Setter Property="Text" Value="Every (Measures)"/>
+                                            <Style.Triggers>
+                                                <!-- Without a time signature there are no measures; the trainer counts beats. -->
+                                                <DataTrigger Binding="{Binding HasTimeSignature}" Value="False">
+                                                    <Setter Property="Text" Value="Every (Beats)"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <ComboBox SelectedValue="{Binding TrainerMeasureInterval}" Width="70" HorizontalAlignment="Left" AutomationProperties.Name="Trainer interval">
+                                    <sys:Int32>1</sys:Int32>
+                                    <sys:Int32>2</sys:Int32>
+                                    <sys:Int32>4</sys:Int32>
+                                    <sys:Int32>8</sys:Int32>
+                                    <sys:Int32>16</sys:Int32>
+                                </ComboBox>
+                            </StackPanel>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
-        </Border>
-    </Grid>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </DockPanel>
 </Window>

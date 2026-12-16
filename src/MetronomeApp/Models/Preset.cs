@@ -4,8 +4,11 @@
 public class Preset
 {
     public string Name { get; set; } = "New Preset";
-    public int Bpm { get; set; }
-    public int BeatsPerMeasure { get; set; }
-    public int BeatValue { get; set; }
-    public Subdivision Subdivision { get; set; }
+    public int Bpm { get; set; } = 120;
+
+    /// <summary>0 means no time signature.</summary>
+    public int BeatsPerMeasure { get; set; } = 4;
+
+    public int BeatValue { get; set; } = 4;
+    public Subdivision Subdivision { get; set; } = Subdivision.Quarter;
 }

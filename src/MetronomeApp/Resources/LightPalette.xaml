@@ -1,0 +1,17 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Colours of the light theme. Both palettes must define the same keys. -->
+    <SolidColorBrush x:Key="BackgroundBrush" Color="#F3F2F7"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="FieldBrush" Color="#F6F4FB"/>
+    <SolidColorBrush x:Key="TrackBrush" Color="#CFCCD8"/>
+    <SolidColorBrush x:Key="PulseBrush" Color="#DEDAE8"/>
+    <SolidColorBrush x:Key="TextBrush" Color="#1C1B1F"/>
+    <SolidColorBrush x:Key="PrimaryBrush" Color="#6F42C1"/>
+    <SolidColorBrush x:Key="OnPrimaryBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#B93A55"/>
+    <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="HoverOverlayBrush" Color="#000000"/>
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#9A96A6"/>
+</ResourceDictionary>
